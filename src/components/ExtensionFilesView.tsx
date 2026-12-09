@@ -88,7 +88,7 @@ export function ExtensionFilesView({
               03. Load Unpacked Folder
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Click Load unpacked, choose the extracted folder, pin Keysmith to your toolbar, and set your Master Password.
+              Click Load unpacked, choose the extracted folder, pin Keysmith to your toolbar, and set your 4-digit PIN.
             </p>
           </div>
         </div>

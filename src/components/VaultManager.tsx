@@ -21,7 +21,9 @@ import {
   analyzePasswordStrength,
   findDuplicatePasswordIds,
   generatePassword,
+  isValidPin,
   normalizeDomain,
+  sanitizePinInput,
 } from '../lib/crypto';
 import type {
   EncryptedVaultPayload,
@@ -35,8 +37,8 @@ interface VaultManagerProps {
   entries: VaultEntry[];
   payload: EncryptedVaultPayload | null;
   settings: ExtensionSettings;
-  isDemoPassword: boolean;
-  onUnlock: (masterPassword: string) => Promise<boolean>;
+  isDemoPin: boolean;
+  onUnlock: (pin: string) => Promise<boolean>;
   onLock: () => void;
   onSaveCredential: (input: {
     siteName: string;
@@ -58,7 +60,7 @@ export function VaultManager({
   entries,
   payload,
   settings,
-  isDemoPassword,
+  isDemoPin,
   onUnlock,
   onLock,
   onSaveCredential,
@@ -71,7 +73,7 @@ export function VaultManager({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Unlock form state
-  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockPin, setUnlockPin] = useState('');
   const [unlockError, setUnlockError] = useState('');
   const [unlocking, setUnlocking] = useState(false);
 
@@ -105,17 +107,18 @@ export function VaultManager({
   const handleUnlock = async (e: FormEvent) => {
     e.preventDefault();
     setUnlockError('');
-    if (!unlockPassword.trim()) {
-      setUnlockError('Enter your master password to decrypt the vault.');
+    const cleanPin = sanitizePinInput(unlockPin);
+    if (!isValidPin(cleanPin)) {
+      setUnlockError('Enter a 4-digit numeric PIN to decrypt the vault.');
       return;
     }
     setUnlocking(true);
-    const ok = await onUnlock(unlockPassword);
+    const ok = await onUnlock(cleanPin);
     setUnlocking(false);
     if (!ok) {
-      setUnlockError('Incorrect master password. AES-GCM authentication failed.');
+      setUnlockError('Incorrect 4-digit PIN. AES-GCM authentication failed.');
     } else {
-      setUnlockPassword('');
+      setUnlockPin('');
     }
   };
 
@@ -190,7 +193,7 @@ export function VaultManager({
             <h2 className="text-lg font-bold">Encrypted Vault Locked</h2>
           </div>
           <p className="text-sm text-slate-600">
-            Enter your master password to decrypt{' '}
+            Enter your 4-digit PIN code to decrypt{' '}
             <span className="font-mono tabular-nums font-medium text-slate-800">
               {payload?.entryCount ?? 0}
             </span>{' '}
@@ -201,18 +204,21 @@ export function VaultManager({
         <form onSubmit={handleUnlock} className="space-y-4" noValidate>
           <div className="space-y-1.5">
             <label
-              htmlFor="vault-master-password"
+              htmlFor="vault-pin-code"
               className="block text-xs font-medium text-slate-700"
             >
-              Master Password
+              4-Digit PIN
             </label>
             <input
-              id="vault-master-password"
+              id="vault-pin-code"
               type="password"
-              value={unlockPassword}
-              onChange={(e) => setUnlockPassword(e.target.value)}
-              placeholder="Enter master password"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              inputMode="numeric"
+              maxLength={4}
+              value={unlockPin}
+              onChange={(e) => setUnlockPin(sanitizePinInput(e.target.value))}
+              placeholder="••••"
+              autoComplete="off"
+              className="w-full px-3 py-2.5 text-center font-mono text-xl tracking-[0.5em] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
           {unlockError && (
@@ -230,10 +236,10 @@ export function VaultManager({
           </button>
         </form>
 
-        {isDemoPassword && (
+        {isDemoPin && (
           <p className="text-xs text-slate-500 pt-3 border-t border-slate-100">
-            Demo master password:{' '}
-            <code className="font-mono text-slate-700">keysmith-demo</code>
+            Demo 4-digit PIN:{' '}
+            <code className="font-mono font-semibold text-slate-700">4821</code>
           </p>
         )}
       </div>

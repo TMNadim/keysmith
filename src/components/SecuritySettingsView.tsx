@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, KeyRound, ShieldCheck } from 'lucide-react';
-import { DEFAULT_PBKDF2_ITERATIONS, generatePassword } from '../lib/crypto';
+import {
+  DEFAULT_PBKDF2_ITERATIONS,
+  generatePassword,
+  isValidPin,
+  sanitizePinInput,
+} from '../lib/crypto';
 import type { EncryptedVaultPayload, ExtensionSettings } from '../lib/types';
 import { StrengthMeter } from './StrengthMeter';
 
@@ -9,9 +14,9 @@ interface SecuritySettingsViewProps {
   settings: ExtensionSettings;
   payload: EncryptedVaultPayload | null;
   onUpdateSettings: (next: ExtensionSettings) => void;
-  onChangeMasterPassword: (
-    currentPassword: string,
-    nextPassword: string,
+  onChangePin: (
+    currentPin: string,
+    nextPin: string,
   ) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -20,15 +25,15 @@ export function SecuritySettingsView({
   settings,
   payload,
   onUpdateSettings,
-  onChangeMasterPassword,
+  onChangePin,
 }: SecuritySettingsViewProps) {
   const [previewPassword, setPreviewPassword] = useState(() =>
     generatePassword(settings.generator),
   );
 
-  const [currentPwd, setCurrentPwd] = useState('');
-  const [newPwd, setNewPwd] = useState('');
-  const [confirmPwd, setConfirmPwd] = useState('');
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
   const [rotateError, setRotateError] = useState('');
   const [rotateSuccess, setRotateSuccess] = useState('');
   const [rotating, setRotating] = useState(false);
@@ -39,36 +44,36 @@ export function SecuritySettingsView({
     setPreviewPassword(generatePassword(nextGenerator));
   };
 
-  const handleMasterChange = async (e: FormEvent) => {
+  const handlePinChange = async (e: FormEvent) => {
     e.preventDefault();
     setRotateError('');
     setRotateSuccess('');
 
-    if (!currentPwd) {
-      setRotateError('Enter your current master password.');
+    if (!isValidPin(currentPin)) {
+      setRotateError('Enter your current 4-digit PIN.');
       return;
     }
-    if (newPwd.length < 8) {
-      setRotateError('New master password must be at least 8 characters.');
+    if (!isValidPin(newPin)) {
+      setRotateError('New PIN must be exactly 4 digits.');
       return;
     }
-    if (newPwd !== confirmPwd) {
-      setRotateError('New master password and confirmation do not match.');
+    if (newPin !== confirmPin) {
+      setRotateError('New 4-digit PIN and confirmation do not match.');
       return;
     }
 
     setRotating(true);
-    const result = await onChangeMasterPassword(currentPwd, newPwd);
+    const result = await onChangePin(currentPin, newPin);
     setRotating(false);
 
     if (!result.ok) {
-      setRotateError(result.error ?? 'Could not rotate master password.');
+      setRotateError(result.error ?? 'Could not update 4-digit PIN.');
       return;
     }
-    setCurrentPwd('');
-    setNewPwd('');
-    setConfirmPwd('');
-    setRotateSuccess('Vault re-encrypted with a fresh salt, IV, and new master key.');
+    setCurrentPin('');
+    setNewPin('');
+    setConfirmPin('');
+    setRotateSuccess('Vault re-encrypted with a fresh salt, IV, and new 4-digit PIN.');
   };
 
   const payloadBytes = payload ? new Blob([JSON.stringify(payload)]).size : 0;
@@ -224,70 +229,82 @@ export function SecuritySettingsView({
         </div>
       </section>
 
-      {/* Master Key Rotation & Encrypted Blob Inspector */}
+      {/* 4-Digit PIN Rotation & Encrypted Blob Inspector */}
       <div className="space-y-6">
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-blue-700" aria-hidden="true" />
             <h2 className="text-base font-bold text-slate-900">
-              Change Master Password
+              Change 4-Digit PIN
             </h2>
           </div>
           <p className="text-xs text-slate-600">
-            Re-derives a fresh 256-bit AES key via PBKDF2-SHA256 and re-encrypts every saved credential with a new random salt and IV.
+            Re-derives a fresh 256-bit AES key via PBKDF2-SHA256 from your new 4-digit PIN and re-encrypts every saved credential with a new salt and IV.
           </p>
 
           {!unlocked ? (
             <p className="text-xs font-medium text-amber-700">
-              Unlock your vault first to rotate the master password.
+              Unlock your vault first to change your 4-digit PIN.
             </p>
           ) : (
-            <form onSubmit={handleMasterChange} className="space-y-3" noValidate>
+            <form onSubmit={handlePinChange} className="space-y-3" noValidate>
               <div className="space-y-1">
                 <label
-                  htmlFor="current-master"
+                  htmlFor="current-pin"
                   className="block text-xs font-medium text-slate-700"
                 >
-                  Current Master Password
+                  Current 4-Digit PIN
                 </label>
                 <input
-                  id="current-master"
+                  id="current-pin"
                   type="password"
-                  value={currentPwd}
-                  onChange={(e) => setCurrentPwd(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={currentPin}
+                  onChange={(e) => setCurrentPin(sanitizePinInput(e.target.value))}
+                  placeholder="••••"
+                  autoComplete="off"
+                  className="w-full px-3 py-2 text-sm font-mono tracking-[0.4em] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label
-                    htmlFor="new-master"
+                    htmlFor="new-pin"
                     className="block text-xs font-medium text-slate-700"
                   >
-                    New Master Password
+                    New 4-Digit PIN
                   </label>
                   <input
-                    id="new-master"
+                    id="new-pin"
                     type="password"
-                    value={newPwd}
-                    onChange={(e) => setNewPwd(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={newPin}
+                    onChange={(e) => setNewPin(sanitizePinInput(e.target.value))}
+                    placeholder="••••"
+                    autoComplete="off"
+                    className="w-full px-3 py-2 text-sm font-mono tracking-[0.4em] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div className="space-y-1">
                   <label
-                    htmlFor="confirm-master"
+                    htmlFor="confirm-pin"
                     className="block text-xs font-medium text-slate-700"
                   >
-                    Confirm New Password
+                    Confirm New PIN
                   </label>
                   <input
-                    id="confirm-master"
+                    id="confirm-pin"
                     type="password"
-                    value={confirmPwd}
-                    onChange={(e) => setConfirmPwd(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={confirmPin}
+                    onChange={(e) => setConfirmPin(sanitizePinInput(e.target.value))}
+                    placeholder="••••"
+                    autoComplete="off"
+                    className="w-full px-3 py-2 text-sm font-mono tracking-[0.4em] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               </div>
@@ -310,7 +327,7 @@ export function SecuritySettingsView({
                 disabled={rotating}
                 className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-60"
               >
-                {rotating ? 'Re-encrypting...' : 'Update Master Password'}
+                {rotating ? 'Re-encrypting...' : 'Update 4-Digit PIN'}
               </button>
             </form>
           )}

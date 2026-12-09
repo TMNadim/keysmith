@@ -9,9 +9,9 @@ import type {
   VaultEntry,
 } from './types';
 
-export const VAULT_STORAGE_KEY = 'keysmith_encrypted_vault_v1';
+export const VAULT_STORAGE_KEY = 'keysmith_encrypted_vault_pin_v2';
 export const SETTINGS_STORAGE_KEY = 'keysmith_extension_settings_v1';
-export const DEMO_MASTER_PASSWORD = 'keysmith-demo';
+export const DEMO_PIN = '4821';
 
 // Faster PBKDF2 iterations in web simulator UI for instant unlock responsiveness;
 // real exported Chrome extension uses full 310,000 PBKDF2 iterations.
@@ -124,17 +124,17 @@ export async function initializeOrLoadVault(): Promise<{
   const existing = loadEncryptedPayload();
   if (existing) {
     try {
-      const entries = await decryptVault(existing, DEMO_MASTER_PASSWORD);
+      const entries = await decryptVault(existing, DEMO_PIN);
       return { entries, payload: existing, unlockedWithDemo: true };
     } catch {
-      // User changed master password — require explicit unlock
+      // User changed 4-digit PIN — require explicit unlock
       return { entries: [], payload: existing, unlockedWithDemo: false };
     }
   }
 
   const payload = await encryptVault(
     SEED_VAULT_ENTRIES,
-    DEMO_MASTER_PASSWORD,
+    DEMO_PIN,
     SIMULATOR_KDF_ITERATIONS,
   );
   saveEncryptedPayload(payload);

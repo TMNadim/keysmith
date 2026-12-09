@@ -24,7 +24,7 @@ import {
 } from './lib/crypto';
 import { SANDBOX_SITES } from './lib/sandboxSites';
 import {
-  DEMO_MASTER_PASSWORD,
+  DEMO_PIN,
   SIMULATOR_KDF_ITERATIONS,
   initializeOrLoadVault,
   loadSettings,
@@ -77,8 +77,8 @@ export default function App() {
 
   const [ready, setReady] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
-  const [sessionSecret, setSessionSecret] = useState<string | null>(null);
-  const [isDemoPassword, setIsDemoPassword] = useState(true);
+  const [sessionPin, setSessionPin] = useState<string | null>(null);
+  const [isDemoPin, setIsDemoPin] = useState(true);
   const [entries, setEntries] = useState<VaultEntry[]>([]);
   const [payload, setPayload] = useState<EncryptedVaultPayload | null>(null);
   const [settings, setSettings] = useState<ExtensionSettings>(() => loadSettings());
@@ -100,13 +100,13 @@ export default function App() {
       if (res.unlockedWithDemo) {
         setEntries(res.entries);
         setUnlocked(true);
-        setSessionSecret(DEMO_MASTER_PASSWORD);
-        setIsDemoPassword(true);
+        setSessionPin(DEMO_PIN);
+        setIsDemoPin(true);
       } else {
         setEntries([]);
         setUnlocked(false);
-        setSessionSecret(null);
-        setIsDemoPassword(false);
+        setSessionPin(null);
+        setIsDemoPin(false);
       }
       setReady(true);
     });
@@ -115,10 +115,10 @@ export default function App() {
     };
   }, []);
 
-  const persistEntries = async (nextEntries: VaultEntry[], secret: string) => {
+  const persistEntries = async (nextEntries: VaultEntry[], pin: string) => {
     const encrypted = await encryptVault(
       nextEntries,
-      secret,
+      pin,
       SIMULATOR_KDF_ITERATIONS,
     );
     saveEncryptedPayload(encrypted);
@@ -126,14 +126,14 @@ export default function App() {
     setEntries(nextEntries);
   };
 
-  const handleUnlock = async (masterPassword: string): Promise<boolean> => {
+  const handleUnlock = async (pin: string): Promise<boolean> => {
     if (!payload) return false;
     try {
-      const decrypted = await decryptVault(payload, masterPassword);
+      const decrypted = await decryptVault(payload, pin);
       setEntries(decrypted);
-      setSessionSecret(masterPassword);
+      setSessionPin(pin);
       setUnlocked(true);
-      setIsDemoPassword(masterPassword === DEMO_MASTER_PASSWORD);
+      setIsDemoPin(pin === DEMO_PIN);
       return true;
     } catch {
       return false;
@@ -142,7 +142,7 @@ export default function App() {
 
   const handleLock = () => {
     setUnlocked(false);
-    setSessionSecret(null);
+    setSessionPin(null);
     setEntries([]);
   };
 
@@ -155,7 +155,7 @@ export default function App() {
     notes?: string;
     autoSaved: boolean;
   }): Promise<boolean> => {
-    if (!unlocked || !sessionSecret) return false;
+    if (!unlocked || !sessionPin) return false;
     const cleanDomain = normalizeDomain(input.domain);
     const now = new Date().toISOString();
 
@@ -191,12 +191,12 @@ export default function App() {
       });
     }
 
-    await persistEntries(nextEntries, sessionSecret);
+    await persistEntries(nextEntries, sessionPin);
     return true;
   };
 
   const handleRotatePassword = async (entry: VaultEntry) => {
-    if (!unlocked || !sessionSecret) return;
+    if (!unlocked || !sessionPin) return;
     const rotated = generatePassword(settings.generator);
     const now = new Date().toISOString();
     const nextEntries = entries.map((item) =>
@@ -204,13 +204,13 @@ export default function App() {
         ? { ...item, password: rotated, updatedAt: now }
         : item,
     );
-    await persistEntries(nextEntries, sessionSecret);
+    await persistEntries(nextEntries, sessionPin);
   };
 
   const handleDeleteEntry = async (id: string) => {
-    if (!unlocked || !sessionSecret) return;
+    if (!unlocked || !sessionPin) return;
     const nextEntries = entries.filter((item) => item.id !== id);
-    await persistEntries(nextEntries, sessionSecret);
+    await persistEntries(nextEntries, sessionPin);
   };
 
   const handleUpdateSettings = (next: ExtensionSettings) => {
@@ -218,19 +218,19 @@ export default function App() {
     saveSettings(next);
   };
 
-  const handleChangeMasterPassword = async (
-    currentPassword: string,
-    nextPassword: string,
+  const handleChangePin = async (
+    currentPin: string,
+    nextPin: string,
   ): Promise<{ ok: boolean; error?: string }> => {
     if (!payload) return { ok: false, error: 'Vault not initialized.' };
     try {
-      const verifiedEntries = await decryptVault(payload, currentPassword);
-      await persistEntries(verifiedEntries, nextPassword);
-      setSessionSecret(nextPassword);
-      setIsDemoPassword(nextPassword === DEMO_MASTER_PASSWORD);
+      const verifiedEntries = await decryptVault(payload, currentPin);
+      await persistEntries(verifiedEntries, nextPin);
+      setSessionPin(nextPin);
+      setIsDemoPin(nextPin === DEMO_PIN);
       return { ok: true };
     } catch {
-      return { ok: false, error: 'Current master password is incorrect.' };
+      return { ok: false, error: 'Current 4-digit PIN is incorrect.' };
     }
   };
 
@@ -424,7 +424,7 @@ export default function App() {
                 {view === 'extension' &&
                   'Review every script inside the Chrome extension package and load it unpacked via chrome://extensions.'}
                 {view === 'security' &&
-                  'Customize generator policies, rotate your Master Password, and audit the live encrypted ciphertext blob.'}
+                  'Customize generator policies, change your 4-digit PIN, and audit the live encrypted ciphertext blob.'}
               </p>
             </div>
             {lastDownloadedFile && view !== 'extension' && (
@@ -456,7 +456,7 @@ export default function App() {
                     entries={entries}
                     activeDomain={activeSite.domain}
                     settings={settings}
-                    isDemoPassword={isDemoPassword}
+                    isDemoPin={isDemoPin}
                     onUnlock={handleUnlock}
                     onLock={handleLock}
                     onDeleteEntry={handleDeleteEntry}
@@ -474,7 +474,7 @@ export default function App() {
                   entries={entries}
                   payload={payload}
                   settings={settings}
-                  isDemoPassword={isDemoPassword}
+                  isDemoPin={isDemoPin}
                   onUnlock={handleUnlock}
                   onLock={handleLock}
                   onSaveCredential={handleSaveCredential}
@@ -498,7 +498,7 @@ export default function App() {
                   settings={settings}
                   payload={payload}
                   onUpdateSettings={handleUpdateSettings}
-                  onChangeMasterPassword={handleChangeMasterPassword}
+                  onChangePin={handleChangePin}
                 />
               )}
             </>

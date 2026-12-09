@@ -7,6 +7,15 @@ import type {
 } from './types';
 
 export const DEFAULT_PBKDF2_ITERATIONS = 310_000;
+export const PIN_LENGTH = 4;
+
+export function isValidPin(pin: string): boolean {
+  return /^\d{4}$/.test(pin);
+}
+
+export function sanitizePinInput(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, PIN_LENGTH);
+}
 
 export const DEFAULT_PASSWORD_OPTIONS: PasswordOptions = {
   length: 20,
@@ -184,7 +193,7 @@ export function base64ToBytes(b64: string): Uint8Array {
 }
 
 async function deriveAesKey(
-  masterPassword: string,
+  pin: string,
   salt: Uint8Array,
   iterations: number,
 ): Promise<CryptoKey> {
@@ -192,7 +201,7 @@ async function deriveAesKey(
   const encoder = new TextEncoder();
   const keyMaterial = await cryptoApi.subtle.importKey(
     'raw',
-    encoder.encode(masterPassword),
+    encoder.encode(pin),
     { name: 'PBKDF2' },
     false,
     ['deriveKey'],
@@ -214,17 +223,17 @@ async function deriveAesKey(
 
 export async function encryptVault(
   entries: VaultEntry[],
-  masterPassword: string,
+  pin: string,
   iterations = DEFAULT_PBKDF2_ITERATIONS,
 ): Promise<EncryptedVaultPayload> {
-  if (!masterPassword || masterPassword.length < 4) {
-    throw new Error('Master password must be at least 4 characters.');
+  if (!isValidPin(pin)) {
+    throw new Error('PIN must be exactly 4 digits.');
   }
 
   const cryptoApi = getCrypto();
   const salt = cryptoApi.getRandomValues(new Uint8Array(16));
   const iv = cryptoApi.getRandomValues(new Uint8Array(12));
-  const key = await deriveAesKey(masterPassword, salt, iterations);
+  const key = await deriveAesKey(pin, salt, iterations);
 
   const plaintextBytes = new TextEncoder().encode(JSON.stringify(entries));
   const cipherBuffer = await cryptoApi.subtle.encrypt(
@@ -248,17 +257,17 @@ export async function encryptVault(
 
 export async function decryptVault(
   payload: EncryptedVaultPayload,
-  masterPassword: string,
+  pin: string,
 ): Promise<VaultEntry[]> {
-  if (!masterPassword) {
-    throw new Error('Master password is required to unlock the vault.');
+  if (!isValidPin(pin)) {
+    throw new Error('Enter a valid 4-digit PIN.');
   }
 
   const cryptoApi = getCrypto();
   const salt = base64ToBytes(payload.salt);
   const iv = base64ToBytes(payload.iv);
   const ciphertext = base64ToBytes(payload.ciphertext);
-  const key = await deriveAesKey(masterPassword, salt, payload.iterations);
+  const key = await deriveAesKey(pin, salt, payload.iterations);
 
   try {
     const plainBuffer = await cryptoApi.subtle.decrypt(
@@ -273,7 +282,7 @@ export async function decryptVault(
     }
     return parsed as VaultEntry[];
   } catch {
-    throw new Error('Incorrect master password or corrupted vault ciphertext.');
+    throw new Error('Incorrect 4-digit PIN or corrupted vault ciphertext.');
   }
 }
 

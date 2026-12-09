@@ -118,10 +118,14 @@ function base64ToBytes(b64) {
   return bytes;
 }
 
-async function deriveKey(masterPassword, salt, iterations) {
+export function isValidPin(pin) {
+  return /^\\d{4}$/.test(String(pin || ''));
+}
+
+async function deriveKey(pin, salt, iterations) {
   const material = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(masterPassword),
+    new TextEncoder().encode(pin),
     { name: 'PBKDF2' },
     false,
     ['deriveKey'],
@@ -135,10 +139,11 @@ async function deriveKey(masterPassword, salt, iterations) {
   );
 }
 
-export async function encryptVault(entries, masterPassword) {
+export async function encryptVault(entries, pin) {
+  if (!isValidPin(pin)) throw new Error('PIN must be exactly 4 digits.');
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(masterPassword, salt, PBKDF2_ITERATIONS);
+  const key = await deriveKey(pin, salt, PBKDF2_ITERATIONS);
   const encoded = new TextEncoder().encode(JSON.stringify(entries));
   const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
 
@@ -155,11 +160,12 @@ export async function encryptVault(entries, masterPassword) {
   };
 }
 
-export async function decryptVault(payload, masterPassword) {
+export async function decryptVault(payload, pin) {
+  if (!isValidPin(pin)) throw new Error('Enter a valid 4-digit PIN.');
   const salt = base64ToBytes(payload.salt);
   const iv = base64ToBytes(payload.iv);
   const cipher = base64ToBytes(payload.ciphertext);
-  const key = await deriveKey(masterPassword, salt, payload.iterations || PBKDF2_ITERATIONS);
+  const key = await deriveKey(pin, salt, payload.iterations || PBKDF2_ITERATIONS);
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
   return JSON.parse(new TextDecoder().decode(plain));
 }
@@ -171,6 +177,7 @@ import {
   decryptVault,
   encryptVault,
   generatePassword,
+  isValidPin,
 } from './crypto.js';
 
 const STORAGE_VAULT_KEY = 'keysmith_vault_v1';
@@ -260,11 +267,11 @@ async function handleMessage(msg) {
     }
 
     case 'SETUP_VAULT': {
-      if (!msg.masterPassword || msg.masterPassword.length < 8) {
-        return { ok: false, error: 'Master password must be at least 8 characters.' };
+      if (!isValidPin(msg.pin)) {
+        return { ok: false, error: 'PIN must be exactly 4 digits.' };
       }
-      await writeEncryptedEntries([], msg.masterPassword);
-      await chrome.storage.session.set({ [SESSION_KEY]: msg.masterPassword });
+      await writeEncryptedEntries([], msg.pin);
+      await chrome.storage.session.set({ [SESSION_KEY]: msg.pin });
       await scheduleAutoLock();
       return { ok: true, entries: [], settings };
     }
@@ -272,8 +279,11 @@ async function handleMessage(msg) {
     case 'UNLOCK_VAULT': {
       const payload = await getVaultPayload();
       if (!payload) return { ok: false, error: 'Vault not initialized yet.' };
-      const entries = await decryptVault(payload, msg.masterPassword);
-      await chrome.storage.session.set({ [SESSION_KEY]: msg.masterPassword });
+      if (!isValidPin(msg.pin)) {
+        return { ok: false, error: 'Enter a valid 4-digit PIN.' };
+      }
+      const entries = await decryptVault(payload, msg.pin);
+      await chrome.storage.session.set({ [SESSION_KEY]: msg.pin });
       await scheduleAutoLock();
       return { ok: true, entries, settings };
     }
@@ -740,11 +750,11 @@ async function handleMessage(msg) {
     </header>
 
     <main id="auth-view" class="panel hidden">
-      <h1 id="auth-title" class="title">Unlock Vault</h1>
-      <p id="auth-subtitle" class="subtitle">Decrypt your local AES-256-GCM credentials.</p>
+      <h1 id="auth-title" class="title">Enter 4-Digit PIN</h1>
+      <p id="auth-subtitle" class="subtitle">Unlock your locally encrypted vault with your 4-digit PIN code.</p>
       <form id="auth-form" class="stack">
-        <label class="label" for="master-password">Master Password</label>
-        <input id="master-password" type="password" class="input" required minlength="8" autocomplete="current-password" />
+        <label class="label" for="pin-code">4-Digit PIN</label>
+        <input id="pin-code" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" class="input pin-input" required autocomplete="off" />
         <p id="auth-error" class="error hidden"></p>
         <button type="submit" id="auth-submit" class="primary-btn">Unlock</button>
       </form>
@@ -854,6 +864,12 @@ body {
   font-size: 13px;
   background: #ffffff;
 }
+.pin-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 20px;
+  letter-spacing: 0.45em;
+  text-align: center;
+}
 .primary-btn {
   background: #1d4ed8;
   color: #ffffff;
@@ -924,7 +940,7 @@ const authSubtitle = document.getElementById('auth-subtitle');
 const authForm = document.getElementById('auth-form');
 const authError = document.getElementById('auth-error');
 const authSubmit = document.getElementById('auth-submit');
-const masterInput = document.getElementById('master-password');
+const pinInput = document.getElementById('pin-code');
 const searchInput = document.getElementById('search-input');
 const entriesList = document.getElementById('entries-list');
 const genPreview = document.getElementById('gen-preview');
@@ -937,6 +953,10 @@ const autoLockSelect = document.getElementById('autolock-select');
 let state = { initialized: false, unlocked: false, entries: [], settings: null };
 let generatedPwd = '';
 
+pinInput.addEventListener('input', () => {
+  pinInput.value = pinInput.value.replace(/\\D/g, '').slice(0, 4);
+});
+
 async function init() {
   const res = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
   state = res;
@@ -948,11 +968,11 @@ function renderState() {
     vaultView.classList.add('hidden');
     lockBtn.classList.add('hidden');
     authView.classList.remove('hidden');
-    authTitle.textContent = state.initialized ? 'Unlock Vault' : 'Create Master Password';
+    authTitle.textContent = state.initialized ? 'Enter 4-Digit PIN' : 'Create 4-Digit PIN';
     authSubtitle.textContent = state.initialized
-      ? 'Enter your master password to decrypt saved logins.'
-      : 'Your master password encrypts all logins locally with AES-256-GCM.';
-    authSubmit.textContent = state.initialized ? 'Unlock' : 'Create Vault';
+      ? 'Enter your 4-digit PIN code to unlock saved logins.'
+      : 'Choose a 4-digit PIN code to encrypt your logins locally with AES-256-GCM.';
+    authSubmit.textContent = state.initialized ? 'Unlock' : 'Set 4-Digit PIN';
     return;
   }
 
@@ -1037,14 +1057,20 @@ function refreshGenerator() {
 authForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   authError.classList.add('hidden');
-  const type = state.initialized ? 'UNLOCK_VAULT' : 'SETUP_VAULT';
-  const res = await chrome.runtime.sendMessage({ type, masterPassword: masterInput.value });
-  if (!res.ok) {
-    authError.textContent = res.error || 'Incorrect master password.';
+  const pin = pinInput.value.replace(/\\D/g, '').slice(0, 4);
+  if (pin.length !== 4) {
+    authError.textContent = 'Enter a 4-digit numeric PIN.';
     authError.classList.remove('hidden');
     return;
   }
-  masterInput.value = '';
+  const type = state.initialized ? 'UNLOCK_VAULT' : 'SETUP_VAULT';
+  const res = await chrome.runtime.sendMessage({ type, pin });
+  if (!res.ok) {
+    authError.textContent = res.error || 'Incorrect 4-digit PIN.';
+    authError.classList.remove('hidden');
+    return;
+  }
+  pinInput.value = '';
   state.initialized = true;
   state.unlocked = true;
   state.entries = res.entries;
@@ -1118,9 +1144,10 @@ How to install in Google Chrome, Brave, Edge, or Arc:
 2. Open Chrome and navigate to: chrome://extensions
 3. Turn on "Developer mode" (toggle in the top-right corner).
 4. Click "Load unpacked" and select the unzipped keysmith-extension folder.
-5. Pin "Keysmith Password Vault" to your Chrome toolbar, click it once to set your Master Password, and start creating accounts online!
+5. Pin "Keysmith Password Vault" to your Chrome toolbar, click it once to set your 4-digit PIN code, and start creating accounts online!
 
 Security Architecture:
+- Unlock Method: 4-digit numeric PIN code
 - Encryption: AES-256-GCM authenticated encryption via Web Crypto API
 - Key Derivation: PBKDF2-HMAC-SHA256 (${DEFAULT_PBKDF2_ITERATIONS.toLocaleString()} iterations) with unique 128-bit salt per save
 - Randomness: Cryptographically secure rejection sampling (crypto.getRandomValues)
@@ -1155,7 +1182,7 @@ Security Architecture:
     {
       path: 'popup.html',
       language: 'html',
-      description: 'Toolbar popup markup for Master Password unlock, credential vault, password generator, and settings.',
+      description: 'Toolbar popup markup for 4-digit PIN unlock, credential vault, password generator, and settings.',
       content: popupHtml,
     },
     {

@@ -44,4 +44,12 @@ test('buildExtensionFiles injects configured user settings into crypto.js', () =
   assert.match(cryptoFile.content, /"length": 28/);
   assert.match(cryptoFile.content, /"autoSaveMode": "automatic"/);
   assert.match(cryptoFile.content, /"autoLockMinutes": 5/);
+
+  const popupHtml = customFiles.find((f) => f.path === 'popup.html');
+  const backgroundJs = customFiles.find((f) => f.path === 'background.js');
+  assert.ok(popupHtml && backgroundJs);
+  assert.match(popupHtml.content, /4-Digit PIN/);
+  assert.match(popupHtml.content, /maxlength="4"/);
+  assert.doesNotMatch(popupHtml.content, /Master Password/i);
+  assert.match(backgroundJs.content, /isValidPin/);
 });

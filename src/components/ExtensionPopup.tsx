@@ -11,7 +11,7 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
-import { generatePassword } from '../lib/crypto';
+import { generatePassword, isValidPin, sanitizePinInput } from '../lib/crypto';
 import type { ExtensionSettings, VaultEntry } from '../lib/types';
 import { StrengthMeter } from './StrengthMeter';
 
@@ -20,8 +20,8 @@ interface ExtensionPopupProps {
   entries: VaultEntry[];
   activeDomain: string;
   settings: ExtensionSettings;
-  isDemoPassword: boolean;
-  onUnlock: (masterPassword: string) => Promise<boolean>;
+  isDemoPin: boolean;
+  onUnlock: (pin: string) => Promise<boolean>;
   onLock: () => void;
   onDeleteEntry: (id: string) => Promise<void>;
   onAutofillEntry: (entry: VaultEntry) => void;
@@ -35,7 +35,7 @@ export function ExtensionPopup({
   entries,
   activeDomain,
   settings,
-  isDemoPassword,
+  isDemoPin,
   onUnlock,
   onLock,
   onDeleteEntry,
@@ -43,7 +43,7 @@ export function ExtensionPopup({
   onUpdateSettings,
 }: ExtensionPopupProps) {
   const [tab, setTab] = useState<PopupTab>('vault');
-  const [masterInput, setMasterInput] = useState('');
+  const [pinInput, setPinInput] = useState('');
   const [unlockError, setUnlockError] = useState('');
   const [unlocking, setUnlocking] = useState(false);
 
@@ -63,17 +63,18 @@ export function ExtensionPopup({
   const handleUnlockSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setUnlockError('');
-    if (!masterInput.trim()) {
-      setUnlockError('Enter your master password.');
+    const cleanPin = sanitizePinInput(pinInput);
+    if (!isValidPin(cleanPin)) {
+      setUnlockError('Enter a 4-digit numeric PIN.');
       return;
     }
     setUnlocking(true);
-    const ok = await onUnlock(masterInput);
+    const ok = await onUnlock(cleanPin);
     setUnlocking(false);
     if (!ok) {
-      setUnlockError('Incorrect master password. Decryption failed.');
+      setUnlockError('Incorrect 4-digit PIN. Decryption failed.');
     } else {
-      setMasterInput('');
+      setPinInput('');
     }
   };
 
@@ -167,26 +168,29 @@ export function ExtensionPopup({
       {!unlocked ? (
         <div className="p-5 space-y-4">
           <div className="space-y-1">
-            <h3 className="text-base font-semibold text-slate-900">Unlock Vault</h3>
+            <h3 className="text-base font-semibold text-slate-900">Enter 4-Digit PIN</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Decrypt locally stored credentials with your Master Password.
+              Decrypt locally stored credentials with your 4-digit PIN code.
             </p>
           </div>
           <form onSubmit={handleUnlockSubmit} className="space-y-3" noValidate>
             <div className="space-y-1.5">
               <label
-                htmlFor="popup-master-password"
+                htmlFor="popup-pin-code"
                 className="block text-xs font-medium text-slate-700"
               >
-                Master Password
+                4-Digit PIN
               </label>
               <input
-                id="popup-master-password"
+                id="popup-pin-code"
                 type="password"
-                value={masterInput}
-                onChange={(e) => setMasterInput(e.target.value)}
-                placeholder="Enter master password"
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                inputMode="numeric"
+                maxLength={4}
+                value={pinInput}
+                onChange={(e) => setPinInput(sanitizePinInput(e.target.value))}
+                placeholder="••••"
+                autoComplete="off"
+                className="w-full px-3 py-2.5 text-center font-mono text-lg tracking-[0.5em] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
               />
             </div>
             {unlockError && (
@@ -200,13 +204,13 @@ export function ExtensionPopup({
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-60"
             >
               <Unlock className="h-4 w-4" aria-hidden="true" />
-              <span>{unlocking ? 'Decrypting...' : 'Unlock Vault'}</span>
+              <span>{unlocking ? 'Decrypting...' : 'Unlock with PIN'}</span>
             </button>
           </form>
-          {isDemoPassword && (
+          {isDemoPin && (
             <p className="text-xs text-slate-500 pt-2 border-t border-slate-100">
-              Sandbox demo password:{' '}
-              <code className="font-mono text-slate-700">keysmith-demo</code>
+              Sandbox demo PIN:{' '}
+              <code className="font-mono font-semibold text-slate-700">4821</code>
             </p>
           )}
         </div>

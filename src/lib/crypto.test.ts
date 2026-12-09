@@ -6,9 +6,20 @@ import {
   encryptVault,
   findDuplicatePasswordIds,
   generatePassword,
+  isValidPin,
   normalizeDomain,
+  sanitizePinInput,
 } from './crypto';
 import type { VaultEntry } from './types';
+
+test('isValidPin and sanitizePinInput enforce strict 4-digit numeric PINs', () => {
+  assert.equal(isValidPin('4821'), true);
+  assert.equal(isValidPin('0000'), true);
+  assert.equal(isValidPin('123'), false);
+  assert.equal(isValidPin('12345'), false);
+  assert.equal(isValidPin('12a4'), false);
+  assert.equal(sanitizePinInput('a4b8-2199'), '4821');
+});
 
 test('generatePassword enforces requested length and enabled character pools', () => {
   const pwd = generatePassword({
@@ -52,7 +63,7 @@ test('analyzePasswordStrength differentiates weak, fair, strong, and very strong
   assert.ok(veryStrong.entropyBits >= 96);
 });
 
-test('encryptVault and decryptVault round-trip entries with AES-256-GCM and reject wrong passwords', async () => {
+test('encryptVault and decryptVault round-trip entries with a 4-digit PIN and reject wrong or invalid PINs', async () => {
   const sampleEntries: VaultEntry[] = [
     {
       id: 'entry-1',
@@ -67,8 +78,13 @@ test('encryptVault and decryptVault round-trip entries with AES-256-GCM and reje
     },
   ];
 
-  const payload1 = await encryptVault(sampleEntries, 'master-secret-99', 10_000);
-  const payload2 = await encryptVault(sampleEntries, 'master-secret-99', 10_000);
+  await assert.rejects(
+    async () => encryptVault(sampleEntries, 'master-secret', 10_000),
+    /PIN must be exactly 4 digits/,
+  );
+
+  const payload1 = await encryptVault(sampleEntries, '4821', 10_000);
+  const payload2 = await encryptVault(sampleEntries, '4821', 10_000);
 
   assert.equal(payload1.algorithm, 'AES-256-GCM');
   assert.equal(payload1.kdf, 'PBKDF2-SHA256');
@@ -78,12 +94,16 @@ test('encryptVault and decryptVault round-trip entries with AES-256-GCM and reje
   assert.notEqual(payload1.iv, payload2.iv);
   assert.notEqual(payload1.ciphertext, payload2.ciphertext);
 
-  const decrypted = await decryptVault(payload1, 'master-secret-99');
+  const decrypted = await decryptVault(payload1, '4821');
   assert.deepEqual(decrypted, sampleEntries);
 
   await assert.rejects(
-    async () => decryptVault(payload1, 'wrong-password'),
-    /Incorrect master password/,
+    async () => decryptVault(payload1, '9999'),
+    /Incorrect 4-digit PIN/,
+  );
+  await assert.rejects(
+    async () => decryptVault(payload1, '12'),
+    /Enter a valid 4-digit PIN/,
   );
 });
 

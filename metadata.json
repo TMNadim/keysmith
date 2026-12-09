@@ -1,0 +1,6 @@
+{
+  "name": "Keysmith — Chrome Password Extension",
+  "description": "Manifest V3 Chrome extension that detects online signup forms, generates high-entropy passwords, and auto-saves credentials in a local AES-256-GCM encrypted vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
